@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8"/>
+  <title>학생용 역사 단어장</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="min-h-screen bg-slate-50 py-8">
+  <!-- 헤더 -->
+  <div class="max-w-6xl mx-auto bg-amber-100 rounded-2xl shadow p-6 relative">
+    <h1 class="text-3xl font-extrabold text-center text-gray-900 tracking-tight mb-3">학생용 역사 단어장</h1>
+    <p class="text-center text-gray-700">- 단어·뜻 쌍 입력 · 저장 · 날짜별 확인 · 검색 · 교사 피드백 보기 -</p>
+    <div class="absolute right-4 top-4">
+      <span class="bg-amber-400 text-white font-black px-3 py-1 rounded-xl shadow">BOOK!</span>
+    </div>
+  </div>
+
+  <div class="max-w-6xl mx-auto mt-6 space-y-6">
+    <!-- 기본 정보 -->
+    <div class="rounded-xl shadow overflow-hidden border-4 border-emerald-400">
+      <div class="px-4 py-2 bg-emerald-600 text-white font-bold">기본 정보</div>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-3 p-3 bg-white">
+        <input id="nickname" class="w-full border rounded-md px-3 py-2" placeholder="닉네임"/>
+        <input id="datePicker" type="date" class="w-full border rounded-md px-3 py-2"/>
+        <div class="flex items-center gap-2">
+          <input id="pairCount" type="number" min="1" value="5" class="w-28 border rounded-md px-3 py-2"/>
+          <button id="setCountBtn" class="px-3 py-2 bg-indigo-700 text-white rounded-lg font-semibold shadow hover:bg-indigo-800">개수 설정</button>
+          <button id="addPairBtn" class="px-3 py-2 bg-orange-600 text-white rounded-lg font-semibold shadow hover:bg-orange-700">+1 추가</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 단어/뜻 입력 쌍 영역 -->
+    <div class="rounded-xl shadow overflow-hidden border-4 border-purple-400">
+      <div class="px-4 py-2 bg-purple-600 text-white font-bold">단어장 입력</div>
+      <div id="pairs" class="p-3 bg-white space-y-2">
+        <!-- JS로 (단어, 뜻) 입력 쌍이 생성됩니다 -->
+      </div>
+      <div class="p-3 bg-white flex gap-3 justify-end">
+        <button id="saveBtn" class="px-4 py-2 bg-indigo-700 text-white rounded-lg font-semibold shadow hover:bg-indigo-800">저장</button>
+        <button id="loadBtn" class="px-4 py-2 bg-emerald-600 text-white rounded-lg font-semibold shadow hover:bg-emerald-700">불러오기</button>
+      </div>
+    </div>
+
+    <!-- 검색 + 출력 + 피드백 -->
+    <div class="rounded-2xl shadow overflow-hidden border-4 border-blue-400">
+      <div class="px-4 py-2 bg-blue-600 text-white font-bold">검색 · 출력</div>
+      <div class="p-3 bg-white">
+        <input id="searchInput" placeholder="내 단어/뜻 검색" class="w-full border rounded-md px-3 py-2 outline-none"/>
+      </div>
+      <div id="output" class="w-full p-4 bg-white text-gray-900 space-y-2"></div>
+    </div>
+
+    <div class="text-right text-gray-600">제작 : 조철연</div>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.1/firebase-app.js";
+    import { getDatabase, ref, set, get, onValue } from "https://www.gstatic.com/firebasejs/10.12.1/firebase-database.js";
+
+    // Firebase 설정 (교사용과 동일)
+    const firebaseConfig = {
+      // apiKey: "...",
+      // authDomain: "...",
+      // databaseURL: "...",
+      // projectId: "...",
+      // storageBucket: "...",
+      // messagingSenderId: "...",
+      // appId: "..."
+    };
+    const app = initializeApp(firebaseConfig);
+    const db  = getDatabase(app);
+
+    // DOM
+    const pairs = document.getElementById("pairs");
+    const pairCount = document.getElementById("pairCount");
+    const setCountBtn = document.getElementById("setCountBtn");
+    const addPairBtn = document.getElementById("addPairBtn");
+    const nicknameEl = document.getElementById("nickname");
+    const dateEl = document.getElementById("datePicker");
+    const saveBtn = document.getElementById("saveBtn");
+    const loadBtn = document.getElementById("loadBtn");
+    const output = document.getElementById("output");
+    const searchInput = document.getElementById("searchInput");
+
+    // 유틸: 쌍 하나 만들기
+    function makePairRow(idx, word = "", meaning = ""){
+      const row = document.createElement("div");
+      row.className = "grid grid-cols-1 md:grid-cols-12 gap-2 items-center";
+
+      const w = document.createElement("input");
+      w.className = "md:col-span-5 border rounded-md px-3 py-2";
+      w.placeholder = `단어 ${idx+1}`;
+      w.value = word;
+
+      const m = document.createElement("input");
+      m.className = "md:col-span-7 border rounded-md px-3 py-2";
+      m.placeholder = `뜻 ${idx+1}`;
+      m.value = meaning;
+
+      row.appendChild(w); row.appendChild(m);
+      return row;
+    }
+
+    // N개 생성
+    function setCount(n){
+      n = Math.max(1, Number(n)||1);
+      pairs.innerHTML = "";
+      for(let i=0;i<n;i++){ pairs.appendChild(makePairRow(i)); }
+    }
+
+    // +1 추가
+    function addOne(){
+      const idx = pairs.children.length;
+      pairs.appendChild(makePairRow(idx));
+    }
+
+    setCountBtn.addEventListener("click", ()=> setCount(pairCount.value));
+    addPairBtn.addEventListener("click", addOne);
+
+    // 저장
+    async function submitWordbook(){
+      const nickname = nicknameEl.value.trim();
+      const date = dateEl.value;
+      if(!nickname || !date){ alert("닉네임과 날짜를 입력하세요."); return; }
+
+      const entries = [];
+      Array.from(pairs.children).forEach(row=>{
+        const [w,m] = row.querySelectorAll("input");
+        if((w.value||"").trim() || (m.value||"").trim()){
+          entries.push({ word: w.value.trim(), meaning: m.value.trim() });
+        }
+      });
+
+      await set(ref(db, `wordbooks/${nickname}/${date}`), { entries, updatedAt: Date.now() });
+      alert("저장되었습니다.");
+      loadWordbook(); // 저장 후 바로 출력 갱신
+    }
+
+    // 불러오기
+    async function loadWordbook(){
+      const nickname = nicknameEl.value.trim();
+      const date = dateEl.value;
+      output.innerHTML = "";
+      if(!nickname || !date){ output.textContent = "닉네임과 날짜를 입력하세요."; return; }
+
+      const snap = await get(ref(db, `wordbooks/${nickname}/${date}`));
+      if(!snap.exists()){ output.textContent = "(저장된 단어장이 없습니다)"; return; }
+      const data = snap.val();
+      const list = data.entries || [];
+
+      // 쌍 입력창도 기존 내용으로 재구성
+      setCount(list.length || pairCount.value);
+      Array.from(pairs.children).forEach((row,i)=>{
+        const [w,m] = row.querySelectorAll("input");
+        w.value = list[i]?.word || "";
+        m.value = list[i]?.meaning || "";
+      });
+
+      renderOutput(nickname, date, list);
+      // 교사 피드백 실시간 표시
+      onValue(ref(db, `feedback/${nickname}/${date}`), (fbSnap)=>{
+        const fb = fbSnap.val() || {};
+        // 출력 아래에 피드백 표시
+        const fbBoxId = "fbBox";
+        let box = document.getElementById(fbBoxId);
+        if(!box){ box = document.createElement("div"); box.id=fbBoxId; output.appendChild(box); }
+        box.innerHTML = "";
+        const keys = Object.keys(fb);
+        if(keys.length){
+          const wrap = document.createElement("div");
+          wrap.className="mt-4 border-t pt-3";
+          wrap.innerHTML = `<div class="font-bold text-rose-600 mb-2">교사 피드백</div>`;
+          keys.forEach(k=>{
+            const c = fb[k];
+            const line = document.createElement("div");
+            line.className="text-sm text-gray-700";
+            line.textContent = `#${Number(k)+1}: ${c.comment || ""}`;
+            wrap.appendChild(line);
+          });
+          box.appendChild(wrap);
+        }
+      });
+    }
+
+    function renderOutput(nickname, date, list){
+      const q = (searchInput.value||"").toLowerCase();
+      output.innerHTML = "";
+      const title = document.createElement("div");
+      title.className = "text-lg font-bold mb-2";
+      title.textContent = `📅 ${date} · 👤 ${nickname}`;
+      output.appendChild(title);
+
+      if(!list.length){ output.appendChild(textNode("(항목 없음)")); return; }
+
+      list.forEach((e,i)=>{
+        if(q && !((e.word||"").toLowerCase().includes(q) || (e.meaning||"").toLowerCase().includes(q))) return;
+        const row = document.createElement("div");
+        row.className = "grid grid-cols-1 md:grid-cols-12 gap-2 items-start bg-slate-50 rounded-lg p-2";
+        row.innerHTML = `
+          <div class="md:col-span-3"><span class="font-semibold">단어</span> : ${escapeHtml(e.word||"")}</div>
+          <div class="md:col-span-9"><span class="font-semibold">뜻</span> : ${escapeHtml(e.meaning||"")}</div>
+        `;
+        output.appendChild(row);
+      });
+    }
+
+    function textNode(t){ const d=document.createElement("div"); d.textContent=t; return d; }
+    function escapeHtml(s){ return (s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
+
+    // 이벤트 바인딩
+    saveBtn.addEventListener("click", submitWordbook);
+    loadBtn.addEventListener("click", loadWordbook);
+    searchInput.addEventListener("input", ()=> {
+      const nickname = nicknameEl.value.trim();
+      const date = dateEl.value;
+      if(!nickname || !date) return;
+      get(ref(db, `wordbooks/${nickname}/${date}`)).then(snap=>{
+        const list = snap.exists()? (snap.val().entries||[]) : [];
+        renderOutput(nickname, date, list);
+      });
+    });
+
+    // 초기 입력칸 세팅
+    setCount(pairCount.value);
+  </script>
+</body>
+</html>
